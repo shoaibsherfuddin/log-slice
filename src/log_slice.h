@@ -43,6 +43,6 @@ std::string index_path(const std::string& log);
 // Writes the index next to the log, replacing an older one in a single step.
 IndexInfo build_index(const std::string& log, std::uint64_t block_bytes = default_block);
 
-// Passes on every matching record in file order. The answer never depends on the index: if there
-// is none, or it does not fit the log, the whole file is read.
+// Passes on every matching record in file order. If there is no index, or it is seen not to
+// fit the log, the whole file is read. An edit in the middle followed by growth is not seen.
 Report query(const std::string& log, Range range, Mode mode, const Sink& sink);

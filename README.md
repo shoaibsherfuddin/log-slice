@@ -12,7 +12,7 @@ $ ./build/log-slice query service.log --from 2031-03-03T14:02:00Z --to 2031-03-0
 service.log: 2 records, index, read 140205 of 268435471 bytes, 0.4 ms, 1.8 MB peak memory
 ```
 
-The index for 256 MB is 96 KB. It makes queries faster and nothing else: **with an index, without one, or with a stale or damaged one, the answer is the same.**
+The index for 256 MB is 96 KB. It is only there to make queries faster: **if the index is missing, damaged or no longer fits the log, the whole file is read instead and the answer stays right.** One kind of edit can go unnoticed, see [Limits](#limits).
 
 ## Run it
 
@@ -66,7 +66,7 @@ The log is divided into blocks of about 64 KB that begin where a record begins. 
 
 ## Limits
 
-- If the middle of a log is edited **and** the log then grows, the change goes unnoticed. Logs are normally only appended to.
+- If the middle of a log is edited **and** the log then grows, the change goes unnoticed, and a query with the index can miss the edited record. Use `--scan` or index again if a log may have been edited. Logs are normally only appended to.
 - The hashes find accidents, not somebody who tampers with the index on purpose.
 - Records come out in file order, not sorted by time.
 - Compressed logs and times without a zone are not supported.
