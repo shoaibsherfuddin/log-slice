@@ -1,0 +1,48 @@
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+#include "timestamp.h"
+
+// A record is a line that starts with a timestamp, plus the lines after it that do not.
+
+struct Error : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct Range {
+    Time from;
+    Time to;  // Not included.
+};
+
+struct IndexInfo {
+    std::uint64_t log_bytes;
+    std::uint64_t index_bytes;
+    std::uint64_t blocks;
+};
+
+struct Report {
+    std::uint64_t records = 0;
+    std::uint64_t bytes_read = 0;
+    std::uint64_t log_bytes = 0;
+    bool used_index = false;
+    std::string why_not;        // Why an existing index was not used.
+    bool ends_mid_line = false;  // The log does not end with a line break.
+};
+
+enum class Mode { index_if_usable, scan };
+using Sink = std::function<void(std::string_view)>;
+
+inline constexpr std::uint64_t default_block = 64 * 1024;
+
+std::string index_path(const std::string& log);
+
+// Writes the index next to the log, replacing an older one in a single step.
+IndexInfo build_index(const std::string& log, std::uint64_t block_bytes = default_block);
+
+// Passes on every matching record in file order. The answer never depends on the index: if there
+// is none, or it does not fit the log, the whole file is read.
+Report query(const std::string& log, Range range, Mode mode, const Sink& sink);

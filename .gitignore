@@ -1,0 +1,4 @@
+build/
+*.lsx
+.DS_Store
+__pycache__/
