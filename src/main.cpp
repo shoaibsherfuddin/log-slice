@@ -43,7 +43,8 @@ Options parse(const std::string& command, const std::vector<std::string>& args) 
         auto time = [&] {
             const std::string& text = value();
             const auto parsed = leading_timestamp(text);
-            if (!parsed || text.find_first_of("\t\r\n") != std::string::npos || text.back() == ' ') {
+            // Only the time itself: a space is fine between the date and the time, not after them.
+            if (!parsed || text.find_first_of(" \t\r\n", 11) != std::string::npos) {
                 throw Misuse(arg + " needs a time like 2031-03-03T09:00:00Z, not " + text);
             }
             return *parsed;
@@ -93,6 +94,7 @@ int run_index(const Options& o) {
 int run_query(const Options& o) {
     std::setvbuf(stdout, nullptr, _IOFBF, 1 << 20);
     std::uint64_t records = 0;
+    bool unreadable = false;
     for (const std::string& file : o.files) {
         const auto start = std::chrono::steady_clock::now();
         const Report r = query(file, {*o.from, *o.to}, o.scan ? Mode::scan : Mode::index_if_usable,
@@ -103,6 +105,10 @@ int run_query(const Options& o) {
         if (!r.why_not.empty()) {
             std::fprintf(stderr, "%s: reading the whole file, because %s\n", file.c_str(), r.why_not.c_str());
         }
+        if (r.no_times) {
+            unreadable = true;
+            std::fprintf(stderr, "%s: no line starts with a time like 2031-03-03T09:00:00Z\n", file.c_str());
+        }
         if (r.ends_mid_line) std::fprintf(stderr, "%s: the last record may be incomplete\n", file.c_str());
         if (o.stats) {
             std::fprintf(stderr, "%s: %llu records, %s, read %llu of %llu bytes, %.1f ms, %.1f MB peak memory\n",
@@ -111,6 +117,7 @@ int run_query(const Options& o) {
                          static_cast<unsigned long long>(r.log_bytes), took.count(), peak_memory_mb());
         }
     }
+    if (unreadable) return 2;
     return records > 0 ? 0 : 1;
 }
 

@@ -213,6 +213,61 @@ static void a_damaged_index_is_never_trusted() {
     CHECK(ask(second(50), second(60)).report.used_index);
 }
 
+// The checksum of an index, so that a test can write one that only its content gives away.
+static std::uint64_t fnv(const std::string& bytes) {
+    std::uint64_t h = 14695981039346656037U;
+    for (const char c : bytes) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211U;
+    return h;
+}
+
+static void an_index_with_bytes_to_spare_is_refused() {
+    write(numbered(0, 200, "x"));
+    CHECK(build_index(log_file(), 512).blocks > 0);
+    std::stringstream whole;
+    whole << std::ifstream(index_path(log_file()), std::ios::binary).rdbuf();
+    std::string bytes = whole.str();
+    bytes.resize(bytes.size() - sizeof(std::uint64_t));
+    bytes += std::string(23, 'x');  // One byte less than another block.
+    const std::uint64_t checksum = fnv(bytes);
+    bytes.append(reinterpret_cast<const char*>(&checksum), sizeof checksum);
+    std::ofstream(index_path(log_file()), std::ios::binary) << bytes;
+    const Answer a = ask(second(50), second(60));
+    CHECK(!a.report.used_index && a.report.records == 10);
+}
+
+static void an_index_that_cannot_be_read_does_not_stop_the_query() {
+    write(numbered(0, 200, "x"));
+    fs::remove(index_path(log_file()));
+    fs::create_directory(index_path(log_file()));  // Also unreadable for root, unlike a file.
+    const Answer a = ask(second(50), second(60));
+    CHECK(!a.report.used_index && !a.report.why_not.empty() && a.report.records == 10);
+    fs::remove(index_path(log_file()));
+}
+
+static void a_byte_order_mark_does_not_hide_the_first_record() {
+    const std::string log = "\xEF\xBB\xBF" + second(1) + " one\n" + second(2) + " two\n";
+    write(log);
+    for (const std::uint64_t block : {std::uint64_t{1}, default_block}) {
+        build_index(log_file(), block);
+        const Answer a = ask(second(1), second(2));
+        CHECK(a.report.used_index && a.text == log.substr(0, log.find('\n') + 1));
+        CHECK(ask(second(1), second(3), Mode::scan).report.records == 2);
+    }
+}
+
+static void a_log_without_any_time_is_told_apart_from_no_match() {
+    write("2031-03-03T09:00:00 ERROR no zone\n2031-03-03T09:00:01+0000 ERROR no colon\n");
+    CHECK(ask(second(0), second(9)).report.no_times);
+    build_index(log_file(), 1);
+    CHECK(ask(second(0), second(9)).report.no_times);
+    write(numbered(0, 200, "x"));
+    CHECK(!ask(second(900), second(901)).report.no_times);
+    build_index(log_file(), 1);
+    CHECK(!ask(second(900), second(901)).report.no_times);
+    write("");
+    CHECK(!ask(second(0), second(9)).report.no_times);
+}
+
 static void unusual_files() {
     for (const std::string& log : {std::string(), std::string("no times\nat all\n"), std::string("\n\n\n")}) {
         write(log);
@@ -280,6 +335,10 @@ int main() {
     a_cut_off_record_is_returned_as_it_is_and_completed_later();
     stale_indexes_are_noticed();
     a_damaged_index_is_never_trusted();
+    an_index_with_bytes_to_spare_is_refused();
+    an_index_that_cannot_be_read_does_not_stop_the_query();
+    a_byte_order_mark_does_not_hide_the_first_record();
+    a_log_without_any_time_is_told_apart_from_no_match();
     unusual_files();
     random_logs_match_the_reference();
     fs::remove_all(folder);

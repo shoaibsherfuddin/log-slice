@@ -42,6 +42,12 @@ expect 2 "cannot open" "$bin" query missing.log --from $from --to $to
 expect 2 "not a regular file" "$bin" index .
 expect 2 "--from must be before" "$bin" query app.log --from $to --to $from
 expect 2 "needs a time" "$bin" query app.log --from yesterday --to $to
+expect 2 "needs a time" "$bin" query app.log --from "$from +05:00" --to $to
+expect 2 "needs a time" "$bin" query app.log --from $from --to "2031-03-04 00:00:00Z nonsense"
+expect 0 "line 2" "$bin" query app.log.1 --from "2031-03-03 09:00:02Z" --to $to
+echo "2031-03-03T09:00:02 no zone" > zone.log
+expect 2 "no line starts with a time" "$bin" query zone.log --from $from --to $to
+expect 2 "line 2" "$bin" query zone.log app.log.1 --from $from --to $to
 expect 2 "needs --from and --to" "$bin" query app.log --from $from
 expect 2 "needs a value" "$bin" query app.log --from
 expect 2 "unknown option" "$bin" index app.log --scan

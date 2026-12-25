@@ -94,6 +94,13 @@ void each_line(const File& file, u64 begin, u64 end, Line line) {
     if (filled > 0) line(base, std::string_view(buffer.data(), filled));
 }
 
+// The time that a line of the log starts with. Some programs put a byte order mark before the first.
+std::optional<Time> time_of(u64 offset, std::string_view line) {
+    constexpr std::string_view mark = "\xEF\xBB\xBF";
+    if (offset == 0 && line.starts_with(mark)) line.remove_prefix(mark.size());
+    return leading_timestamp(line);
+}
+
 // FNV-1a. It finds accidents, not attackers.
 u64 hash(std::string_view bytes) {
     u64 h = 14695981039346656037U;
@@ -142,9 +149,15 @@ struct Index {
 // Reads the index, or explains why it cannot be used for this log. Both are empty if there is none.
 std::optional<Index> usable_index(const std::string& path, const File& log, std::string& why_not) {
     if (access(path.c_str(), F_OK) != 0) return {};
-    const File file(path, O_RDONLY);
-    std::string bytes(static_cast<std::size_t>(file.status().st_size), '\0');
-    file.read(bytes.data(), bytes.size(), 0);
+    std::string bytes;
+    try {
+        const File file(path, O_RDONLY);
+        bytes.resize(static_cast<std::size_t>(file.status().st_size));
+        file.read(bytes.data(), bytes.size(), 0);
+    } catch (const Error&) {
+        why_not = "the index cannot be read";
+        return {};
+    }
 
     Index index{};
     u64 checksum = 0;
@@ -156,7 +169,8 @@ std::optional<Index> usable_index(const std::string& path, const File& log, std:
     Header& h = index.header;
     std::memcpy(&h, bytes.data(), sizeof h);
     if (std::memcmp(h.magic, magic, sizeof magic) != 0) return {};
-    if (h.blocks != (body - sizeof h) / sizeof(Block)) return {};
+    const std::size_t rest = body - sizeof h;
+    if (rest % sizeof(Block) != 0 || h.blocks != rest / sizeof(Block)) return {};
 
     const struct stat now = log.status();
     const u64 size = static_cast<u64>(now.st_size);
@@ -169,7 +183,7 @@ std::optional<Index> usable_index(const std::string& path, const File& log, std:
 
     why_not.clear();
     index.blocks.resize(static_cast<std::size_t>(h.blocks));
-    if (h.blocks > 0) std::memcpy(index.blocks.data(), bytes.data() + sizeof h, body - sizeof h);
+    if (h.blocks > 0) std::memcpy(index.blocks.data(), bytes.data() + sizeof h, rest);
     return index;
 }
 
@@ -186,7 +200,7 @@ IndexInfo build_index(const std::string& path, u64 block_bytes) {
     std::vector<Block> blocks;
     std::optional<Block> open;
     each_line(log, 0, size, [&](u64 offset, std::string_view line) {
-        const auto time = leading_timestamp(line);
+        const auto time = time_of(offset, line);
         if (!time) return;
         // A block only ends where a record begins, so no record is ever split.
         if (open && offset - open->offset >= block_bytes) {
@@ -232,10 +246,12 @@ Report query(const std::string& path, Range range, Mode mode, const Sink& sink) 
     Report report;
     report.log_bytes = static_cast<u64>(status.st_size);
 
+    bool any_time = false;
     auto read_part = [&](u64 begin, u64 end) {
         bool inside = false;
-        each_line(log, begin, end, [&](u64, std::string_view line) {
-            if (const auto time = leading_timestamp(line)) {
+        each_line(log, begin, end, [&](u64 offset, std::string_view line) {
+            if (const auto time = time_of(offset, line)) {
+                any_time = true;
                 inside = *time >= range.from && *time < range.to;
                 report.records += inside;
             }
@@ -250,6 +266,7 @@ Report query(const std::string& path, Range range, Mode mode, const Sink& sink) 
             report.used_index = true;
             rest = index->header.covered;
             const auto& blocks = index->blocks;
+            any_time = !blocks.empty();
             auto wanted = [&](const Block& b) { return b.latest >= range.from && b.earliest < range.to; };
             for (std::size_t i = 0; i < blocks.size();) {
                 std::size_t next = i + 1;
@@ -266,6 +283,7 @@ Report query(const std::string& path, Range range, Mode mode, const Sink& sink) 
         }
     }
     read_part(rest, report.log_bytes);
+    report.no_times = report.log_bytes > 0 && !any_time;
 
     if (report.log_bytes > 0) {
         char last = 0;

@@ -28,7 +28,7 @@ $ ./build/log-slice query build/service.log --from 2031-03-03T14:02:00Z --to 203
 
 Lines must start with a time that has a zone, like `2031-03-03T14:02:00.005Z` or `2031-03-03 14:02:00+01:00`. Lines that do not, such as a stack trace, belong to the record above them. `--from` is included and `--to` is not. Several files can be given at once, for example a rotated log and the current one.
 
-Like `grep`, it exits with 0 if it found something, 1 if not and 2 after an error.
+Like `grep`, it exits with 0 if it found something, 1 if not and 2 after an error. A log in which no line starts with such a time is an error too, because "nothing found" would be misleading. If only some lines have another format, they silently count as part of the record above.
 
 ## When is it worth it?
 
@@ -60,7 +60,7 @@ The log is divided into blocks of about 64 KB that begin where a record begins. 
 | The log is still growing | The last block is never indexed. It and everything after it are read directly |
 | The last record is cut off | It is printed as it is, with a warning. Once it is complete, the next query sees all of it |
 | The log was rotated, truncated or edited | Size, modification time and a hash of the first and last 4 KB are compared. If they do not fit, the whole file is read and the reason is printed |
-| The index is damaged | A checksum covers all of it. A bad index is not used |
+| The index is damaged | A checksum covers all of it. A bad or unreadable index is not used |
 
 **Main tradeoff:** the index is sparse. It cannot say where in a block a record is, so finding one line means reading at least 64 KB. In return it is 0.04% of the log and quick to build.
 

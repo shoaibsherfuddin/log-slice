@@ -30,6 +30,7 @@ struct Report {
     std::uint64_t log_bytes = 0;
     bool used_index = false;
     std::string why_not;        // Why an existing index was not used.
+    bool no_times = false;       // No line of a log that is not empty starts with a time.
     bool ends_mid_line = false;  // The log does not end with a line break.
 };
 
