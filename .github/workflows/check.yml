@@ -1,0 +1,35 @@
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu-latest, compiler: g++ }
+          - { system: ubuntu-latest, compiler: clang++ }
+          - { system: macos-latest, compiler: clang++ }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    env:
+      CXX: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make CXX="$CXX" test
+      - name: Small benchmark, which also compares the index, the scan and plain text
+        run: |
+          make CXX="$CXX" build/log-slice build/make-log
+          python3 bench/bench.py 16
